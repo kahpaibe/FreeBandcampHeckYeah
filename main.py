@@ -13,7 +13,7 @@ from aiohttp import ClientResponse
 from bs4 import BeautifulSoup
 from functools import partial
 
-from kahscrape.kahscrape import KahRatelimitedFetcher
+from kahscrape.kahscrape import KahRatelimitedFetcher, get_domain
 
 # ==================================================================
 #  General setup
@@ -673,6 +673,49 @@ async def onreq_download_content(fetcher: KahRatelimitedFetcher, resp: ClientRes
         # fallback: append if no matching entry found
         RESULTS.append((release_url, format_name, format_size, cdn_url, local_path))
 
+
+
+# //////////////////////////////////////////////////////////////
+#  Bandcamp artist page
+# //////////////////////////////////////////////////////////////
+async def onreq_artist_page(fetcher: KahRatelimitedFetcher, resp: ClientResponse, data: bytes):    
+    LOGGER.info(f"Successfully fetched {resp.url} ({len(data)} bytes). Processing...")
+    content = BeautifulSoup(data, "lxml")
+
+    # === Processing ===
+    release_urls: list[str] = []
+    
+    # 1. From the data-client-items JSON blob
+    music_grid = content.select_one("ol#music-grid")
+    if not music_grid or not music_grid.has_attr("data-client-items"):
+        LOGGER.warning(f"Could not find music grid with data-client-items for {resp.url}")
+        return
+    
+    data_client_items = music_grid["data-client-items"]
+    json_items = json.loads(str(data_client_items))
+
+    for item in json_items:
+        page_url = item.get("page_url")
+        if not page_url:
+            continue
+        release_urls.append(f"https://{get_domain(str(resp.url))}{page_url}")
+    
+    # 2. From the <li class="music-grid-item"
+    for li in content.select("li.music-grid-item"):
+        a = li.select_one("a")
+        if a and a.has_attr("href"):
+            href = a["href"]
+            if href.startswith("/album/") or href.startswith("/track/"):
+                release_urls.append(f"https://{get_domain(str(resp.url))}{href}")
+    
+    # Request each release URL found on the artist page
+    for url in release_urls:
+        await fetcher.fetch(
+            url,
+            onreq_release_page,
+            onerr
+        )  
+
 # ==================================================================
 #  Main
 # ==================================================================
@@ -686,23 +729,31 @@ if __name__ == '__main__':
         LOGGER.info("Creating fetcher...")
         fetcher = await get_fetcher()
 
-        # urls = (
-        #     f"https://www.pixiv.net/event_detail.php?event_id={i}"
-        #     for i in range(1, 6840 + 1) # 6840 pages on 2025.12.30
-        # )
         urls = (
-            "https://8to7.bandcamp.com/album/black-water",
-            "https://8to7.bandcamp.com/album/split-vol-2-8-to-7",
-            "https://8to7.bandcamp.com/track/blue-bird-groundbreaking-real-edit",
-            "https://8to7.bandcamp.com/album/freetrack-package-vol-1"
+            "https://8to7.bandcamp.com/music",
         )
         for url in urls:
-            # LOGGER.info(f"Fetching URL: {url}")
             await fetcher.fetch(
                 url,
-                onreq_release_page,
+                onreq_artist_page,
                 onerr
             )
+
+        # 
+
+        # urls = (
+        #     "https://8to7.bandcamp.com/album/black-water",
+        #     "https://8to7.bandcamp.com/album/split-vol-2-8-to-7",
+        #     "https://8to7.bandcamp.com/track/blue-bird-groundbreaking-real-edit",
+        #     "https://8to7.bandcamp.com/album/freetrack-package-vol-1"
+        # )
+        # for url in urls:
+        #     # LOGGER.info(f"Fetching URL: {url}")
+        #     await fetcher.fetch(
+        #         url,
+        #         onreq_release_page,
+        #         onerr
+        #     )
         
         await fetcher.wait_and_close()
 
