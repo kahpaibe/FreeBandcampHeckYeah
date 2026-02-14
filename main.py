@@ -729,7 +729,7 @@ if __name__ == '__main__':
         LOGGER.info("Creating fetcher...")
         fetcher = await get_fetcher()
 
-        urls = (
+        urls = ( # Urls of artist pages to scrape (can add more here)
             "https://8to7.bandcamp.com/music",
         )
         for url in urls:
@@ -738,23 +738,6 @@ if __name__ == '__main__':
                 onreq_artist_page,
                 onerr
             )
-
-        # 
-
-        # urls = (
-        #     "https://8to7.bandcamp.com/album/black-water",
-        #     "https://8to7.bandcamp.com/album/split-vol-2-8-to-7",
-        #     "https://8to7.bandcamp.com/track/blue-bird-groundbreaking-real-edit",
-        #     "https://8to7.bandcamp.com/album/freetrack-package-vol-1"
-        # )
-        # for url in urls:
-        #     # LOGGER.info(f"Fetching URL: {url}")
-        #     await fetcher.fetch(
-        #         url,
-        #         onreq_release_page,
-        #         onerr
-        #     )
-        
         await fetcher.wait_and_close()
 
     LOGGER.info("Running main...")
